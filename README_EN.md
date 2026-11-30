@@ -28,7 +28,7 @@ The default model is **Qwen3.5-9B**, and the results on this page are centered o
 
 ## Results on Qwen3.5-9B
 
-**Takeaways.** On Qwen3.5-9B, the whole pipeline ran end to end: teacher collection, RFT, guided sampling, synthetic task generation, and RFT after expanding the pool. The gain from fine-tuning is in-distribution: after the pool was expanded, dev as a whole rose by about 7 points, almost all of it on synthetic tasks, and nothing changed on the human-written tasks. In all four experiments, the control arm trained on wrong answers scored as high as the verified arm, so at this data scale no gain can be attributed to "correct answers". The gains also appear only under NF4 evaluation: when the same models were re-evaluated with vLLM (bf16), greedy decoding passed 84 tasks for Base, 85 for A-verified, and 76 for C-control, and the gain did not show up (see "The two evaluation stacks compared"). Retraining in bf16 gives the same picture, so training precision is not the cause. Our reading is that the cause is the training data: the synthetic tasks are far easier than the human-written ones (Base passes 47% of samples against 17%), and what the model learns on easy tasks is what those tasks look like, which does not carry over to the human-written ones.
+**Takeaways.** On Qwen3.5-9B, the whole pipeline ran end to end: teacher collection, RFT, guided sampling, synthetic task generation, and RFT after expanding the pool. The gain from fine-tuning is in-distribution: after the pool was expanded, dev as a whole rose by about 7 points, almost all of it on synthetic tasks, and nothing changed on the human-written tasks. In all four experiments, the control arm trained on wrong answers scored as high as the verified arm, so at this data scale no gain can be attributed to "correct answers". The gains also appear only under NF4 evaluation: when the same models were re-evaluated with vLLM (bf16), greedy decoding passed 84 tasks for Base, 85 for A-verified, and 76 for C-control, and the gain did not show up (see "The two evaluation stacks compared"); test, scored once on 157 tasks, shows the same picture (greedy: Base 76, A-verified 80, C-control 82). Retraining in bf16 gives the same picture, so training precision is not the cause. Our reading is that the cause is the training data: the synthetic tasks are far easier than the human-written ones (Base passes 47% of samples against 17%), and what the model learns on easy tasks is what those tasks look like, which does not carry over to the human-written ones.
 
 **RFT after expanding the pool (165 dev tasks).** RFT was run again on the expanded ladder, sampling the two synthetic tiers as well. Training used 334 examples, one per task, of which 269 came from synthetic tasks; the total is 5.5 times round 1's 61. Tasks passed on the 165 dev tasks under greedy decoding:
 
@@ -105,6 +105,16 @@ The same Base model passed 16 more tasks under bf16 than under NF4 (the dev 66 t
 
 The last two rows are the two arms retrained in bf16 (`scripts/rft_precision_probe.sh`: the same 334 examples and hyperparameters, changing only the training precision), so training precision is not the cause. Greedy passes by tier: on the 66 human-written tasks no arm is above Base. The NF4-trained A-verified passed 27 (Base passed 32; the loss is entirely on the human-written variants, 17 → 12) and C-control passed 28; the bf16-trained A-verified passed 31 and C-control passed 32. On the 99 synthetic tasks only the NF4-trained A-verified rose noticeably (52 → 58); every other arm is within 3 tasks. In other words, the gain appears only on in-distribution synthetic tasks, and it comes at the expense of the human-written ones.
 
+**A one-time record on test.** After the conclusion was frozen, the bf16-trained arms from the expanded-pool round were evaluated once on the 157 test tasks (vLLM, bf16; columns as in the table above):
+
+| Arm | Greedy passes | Sample pass rate (4 × 157) | pass@4 | Original | Hard | Variants | Synthetic hard | Synthetic variants |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Base | 76/157 | 42.0% (264/628) | 67.5% | 17/20 | 0/8 | 11/35 | 1/15 | 47/79 |
+| A-verified | 80/157 | 47.1% (296/628) | 68.2% | 16/20 | 1/8 | 17/35 | 0/15 | 46/79 |
+| C-control | 82/157 | 46.8% (294/628) | 69.4% | 16/20 | 1/8 | 15/35 | 3/15 | 47/79 |
+
+Test shows the same picture: A-verified 80, C-control 82, Base 76. The control arm trained on wrong answers is still the highest, and as on dev no gain can be attributed to "correct answers". By tier, the two arms' differences from Base point in opposite directions on dev and test (dev rises only on synthetic tasks; on test the 63 human-written tasks are Base 28, A-verified 34, C-control 32), so these differences are within noise and should not be read tier by tier. The in-family probe was not run for this record (main results only).
+
 **Future directions (not attempted in this project).** Bring the training data closer to the difficulty of the target tasks (filter by difficulty, generate harder synthetic tasks), run preference optimization on correct and incorrect samples from the same task, reinforcement learning with execution rewards, and move checkpoint selection to the vLLM (bf16) evaluation.
 
 ## What keeps the results trustworthy
@@ -141,9 +151,9 @@ Test has only 20 tasks, all self-authored, which is too small to support a gener
 | **RFT round 1** | 14/20 (70%) | **13/20 (65%)** | Continued from SFT on about 150 self-generated repairs |
 | RFT round 2 | 16/20 (80%) | 11/20 (55%) | Continued from round 1 on 180 repairs covering 58 tasks |
 | Hybrid training | — | 13/20 (65%) | Mixed 202 teacher examples with about 150 RFT examples |
-| Best-of-N inference | — | 13/20 (65%) | Greedy first, then up to four extra samples screened by public tests |
+| Best-of-N inference | — | 13/20 (65%) | Greedy first, then up to 4 extra samples screened by public tests |
 
-All three DPO runs scored below SFT on dev and stopped there. The hybrid and Best-of-N runs report test scores only. Seven test tasks remained unsolved across the methods that reached final evaluation. [Full scorecard](docs/EXPERIMENT-RESULTS.md) · [DPO run notes](docs/EXPERIMENT-DPO.md)
+All three DPO runs scored below SFT on dev and stopped there. The hybrid and Best-of-N runs report test scores only. 7 test tasks remained unsolved across the methods that reached final evaluation. [Full scorecard](docs/EXPERIMENT-RESULTS.md) · [DPO run notes](docs/EXPERIMENT-DPO.md)
 
 ### Three training seeds
 
@@ -157,9 +167,9 @@ All three training seeds share one frozen test set. Each run selects on dev firs
 | 43 | Base | 12/20 | 0 |
 | 44 | Epoch 2 | 12/20 | 0 |
 
-The mean gain was **1.7 percentage points**. On dev, seed 42 improved three tasks and regressed on one, for a net gain of two. On test, it fixed one additional task with zero regressions. The other two runs matched the baseline score.
+The mean gain was **1.7 percentage points**. On dev, seed 42 improved 3 tasks and regressed on 1, for a net gain of 2. On test, it fixed 1 additional task with zero regressions. The other two runs matched the baseline score.
 
-The 95% task-bootstrap interval was **[0, +5] percentage points**. A single repair moves the score by five points on a test set of this size. That interval resamples individual tasks, which is the historical setting. The scripts now resample whole source groups by default, so recomputing it from the original results may widen it. [Aggregation code](scripts/aggregate_seeds.py) · [Mobile chart](docs/images/three-seed-results-mobile.png)
+The 95% task-bootstrap interval was **[0, +5] percentage points**. A single repair moves the score by 5 points on a test set of this size. That interval resamples individual tasks, which is the historical setting. The scripts now resample whole source groups by default, so recomputing it from the original results may widen it. [Aggregation code](scripts/aggregate_seeds.py) · [Mobile chart](docs/images/three-seed-results-mobile.png)
 
 ### Experiment history
 
@@ -169,13 +179,13 @@ The 50% dev and 60% test markers on the left are the baseline values used in the
 
 | Round | Data or training change | Observation within that round |
 | --- | --- | --- |
-| 1 · Initial SFT | 71 examples, two tasks each on dev and test | Outputs were byte-identical to Base |
-| 2 · Larger pool | 84 tasks, 204 examples, 12 tasks each on dev and test | One more dev repair and one fewer test repair |
-| 3 · Label fixes | One solution per task, 60 examples | Supervised tokens fell to about 26% of the previous total and scores held steady |
-| 4 · Frozen evaluation | 104 tasks, 202 teacher examples, a mutation audit and three training seeds | 20 tasks each on dev and test, mean test gain of +1.7 pp after selection |
-| 5–7 · DPO | Six samples per train task across 64 tasks yielded 50 preference pairs | The three runs passed 11, 11, and 10 dev tasks. SFT passed 12 |
-| 8 · RFT | About 150 self-generated examples across roughly 50 tasks | Two more dev repairs. Test matched SFT |
-| 9 · Further RFT | Resampled from round 1 and reduced the learning rate from 1e-5 to 5e-6 | Two more dev repairs and two fewer test repairs than round 1 |
+| 1 · Initial SFT | 71 examples, 2 tasks each on dev and test | Outputs were byte-identical to Base |
+| 2 · Larger pool | 84 tasks, 204 examples, 12 tasks each on dev and test | 1 more dev repair and 1 fewer test repair |
+| 3 · Label fixes | 1 solution per task, 60 examples | Supervised tokens fell to about 26% of the previous total and scores held steady |
+| 4 · Frozen evaluation | 104 tasks, 202 teacher examples, a mutation audit and 3 training seeds | 20 tasks each on dev and test, mean test gain of +1.7 pp after selection |
+| 5–7 · DPO | 6 samples per train task across 64 tasks yielded 50 preference pairs | The three runs passed 11, 11, and 10 dev tasks. SFT passed 12 |
+| 8 · RFT | About 150 self-generated examples across roughly 50 tasks | 2 more dev repairs. Test matched SFT |
+| 9 · Further RFT | Resampled from round 1 and reduced the learning rate from 1e-5 to 5e-6 | 2 more dev repairs and 2 fewer test repairs than round 1 |
 
 #### Interpreting the differences
 
